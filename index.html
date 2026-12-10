@@ -314,14 +314,14 @@ document.addEventListener('change',e=>{
 document.addEventListener('submit',async e=>{
   e.preventDefault();if(S.busy||!sb)return;
   const id=e.target.id;
-  if(id==='lform'){S.busy=true;renderMain();
-    try{const r=await sb.auth.signInWithPassword({email:$('#l_mail').value.trim(),password:$('#l_pass').value});if(r.error)throw r.error;
+  if(id==='lform'){const em=$('#l_mail').value.trim(),pw=$('#l_pass').value;S.busy=true;renderMain();
+    try{const r=await sb.auth.signInWithPassword({email:em,password:pw});if(r.error)throw r.error;
       const own=await q(sb.rpc('is_owner'));if(!own){await sb.auth.signOut();throw new Error('Цей обліковий запис не є власником журналу.')}
       S.mode=null;toast('Вітаю, герою!');}catch(err){toast(err.message&&/власником/.test(err.message)?err.message:msg(err))}
     S.busy=false;await load();if(S.mode)renderMain();return}
   if(id==='pform'){
-    S.busy=true;renderMain();
     const prof={name:$('#p_name').value.trim(),race:$('#p_race').value.trim(),cls:$('#p_cls').value.trim(),motto:$('#p_motto').value.trim()};
+    S.busy=true;renderMain();
     const old=S.profile.avatar||null;
     const ok=await run(async()=>{
       if(S.avFile==='remove')prof.avatar=null;
@@ -338,10 +338,11 @@ document.addEventListener('submit',async e=>{
     const prev=old?stepsOf(old):[];
     const steps=$('#q_steps').value.split('\n').map(x=>x.trim()).filter(Boolean).slice(0,30).map(t=>({t:t.slice(0,200),d:S.owner&&!!prev.find(p=>p.t===t&&p.d)}));
     const body={title,zone:$('#q_zone').value.trim(),desc:$('#q_desc').value.trim(),xp:Math.max(0,Math.min(S.owner?10000:500,+$('#q_xp').value||0)),steps,status:old?.status||'active'};
+    const byName=S.owner?'':($('#q_by')?.value.trim()||'').slice(0,40);
     S.busy=true;renderMain();
     let ok;
     if(old)ok=await run(()=>upd(old.id,{...toRow(body),guest:false}),'Збережено.');
-    else{const row={...toRow(body),guest:!S.owner,by_name:S.owner?'':($('#q_by')?.value.trim()||'').slice(0,40),status:'active'};
+    else{const row={...toRow(body),guest:!S.owner,by_name:byName,status:'active'};
       const nid=crypto.randomUUID?crypto.randomUUID():null;if(nid)row.id=nid;
       ok=await run(()=>q(sb.from('quests').insert(row)),S.owner?'Квест додано.':'Дякую! Квест додано до журналу героя.');if(ok&&nid)S.sel=nid}
     S.busy=false;
