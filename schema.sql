@@ -101,3 +101,9 @@ grant insert on public.quests to anon, authenticated;
 grant update, delete on public.quests to authenticated;
 grant update on public.profile to authenticated;
 grant execute on function public.is_owner() to anon, authenticated;
+
+-- Точка на карті й довша адреса.
+alter table public.quests add column if not exists lat double precision check (lat between -90 and 90);
+alter table public.quests add column if not exists lng double precision check (lng between -180 and 180);
+alter table public.quests drop constraint if exists quests_zone_check;
+alter table public.quests add constraint quests_zone_check check (char_length(zone) <= 200);
