@@ -107,3 +107,38 @@ alter table public.quests add column if not exists lat double precision check (l
 alter table public.quests add column if not exists lng double precision check (lng between -180 and 180);
 alter table public.quests drop constraint if exists quests_zone_check;
 alter table public.quests add constraint quests_zone_check check (char_length(zone) <= 200);
+
+-- Дедлайн, оплата в гривнях, статуси замовлення, приватні контакти, дім і банка.
+alter table public.quests add column if not exists deadline date;
+alter table public.quests add column if not exists price_uah int check (price_uah between 0 and 1000000);
+alter table public.quests add column if not exists agreed_uah int check (agreed_uah between 0 and 1000000);
+alter table public.quests add column if not exists paid_at timestamptz;
+alter table public.quests drop constraint if exists quests_status_check;
+alter table public.quests add constraint quests_status_check check (status in ('proposed', 'approved', 'active', 'done'));
+drop policy if exists quests_guest_add on public.quests;
+create policy quests_guest_add on public.quests for insert to anon, authenticated
+with check (
+  guest = true and status = 'proposed' and xp = 0 and done_at is null and paid_at is null and agreed_uah is null
+  and not jsonb_path_exists(steps, '$[*] ? (@.d == true)')
+);
+create table if not exists public.quest_contacts (
+  quest_id uuid primary key references public.quests(id) on delete cascade,
+  contact text not null check (char_length(contact) between 1 and 120),
+  created_at timestamptz not null default now()
+);
+alter table public.quest_contacts enable row level security;
+drop policy if exists contacts_add on public.quest_contacts;
+create policy contacts_add on public.quest_contacts for insert to anon, authenticated
+with check (exists (select 1 from public.quests q where q.id = quest_id and q.guest and q.status = 'proposed'));
+drop policy if exists contacts_owner_read on public.quest_contacts;
+create policy contacts_owner_read on public.quest_contacts for select to authenticated using (public.is_owner());
+drop policy if exists contacts_owner_del on public.quest_contacts;
+create policy contacts_owner_del on public.quest_contacts for delete to authenticated using (public.is_owner());
+grant insert on public.quest_contacts to anon, authenticated;
+grant select, delete on public.quest_contacts to authenticated;
+alter table public.profile add column if not exists home_lat double precision;
+alter table public.profile add column if not exists home_lng double precision;
+alter table public.profile add column if not exists home_label text not null default '' check (char_length(home_label) <= 80);
+alter table public.profile add column if not exists jar_url text check (jar_url is null or jar_url ~ '^https://send\.monobank\.ua/jar/[A-Za-z0-9]+/?$');
+update public.profile set home_lat = 50.4369287, home_lng = 30.5319209, home_label = 'метро Кловська',
+  jar_url = 'https://send.monobank.ua/jar/7VUNm1Srb2' where id = 1;

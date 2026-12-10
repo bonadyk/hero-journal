@@ -106,6 +106,12 @@ form.page{display:grid;gap:14px;align-content:start}
 .maplinks a{display:inline-flex;align-items:center;min-height:40px;padding:6px 12px;border-radius:4px;border:1px solid #9c7d45;color:#5a1a0c;text-decoration:none;font-weight:700}
 .maplinks a:hover{background:#0000000d}
 .f .hint{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:4px}
+.xpprev{background:#0000000d;border-radius:6px;padding:10px 12px;margin:0;font-size:16px}
+.status.bad{background:#c8432f30;color:#8a1f14}
+.qlist small.late{color:#ff8a7a}
+.hpin{width:26px;height:26px;border-radius:50%;background:#5a1a0c;color:#ffd98a;display:grid;place-items:center;font:700 16px Georgia,serif;border:2px solid #f0b93a;box-shadow:0 2px 4px #0006}
+.agree{margin-top:10px}
+.agree input{max-width:180px}
 </style>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 </head>
@@ -177,7 +183,10 @@ form.page{display:grid;gap:14px;align-content:start}
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const PER=300;
-const S={profile:{},quests:[],sel:null,tab:'active',mode:null,confirmDel:false,loaded:false,owner:false,avFile:null,avUrl:null,busy:false};
+// Правила досвіду: база + завдання + відстань від дому; бонус за здачу щонайменше за 2 дні до дедлайну.
+const XP={base:50,step:20,perKm:10,kmCap:30,early:0.5,earlyDays:2};
+const JAR_RE=/^https:\/\/send\.monobank\.ua\/jar\/[A-Za-z0-9]+\/?$/;
+const S={profile:{},quests:[],contacts:{},sel:null,tab:'active',mode:null,confirmDel:false,loaded:false,owner:false,avFile:null,avUrl:null,busy:false};
 const toast=t=>{const el=$('#toast');el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,3800)};
 const emblem=()=>$('#emblem').innerHTML;
 const note=t=>{const n=$('#note');n.textContent=t||'';n.hidden=!t};
@@ -185,35 +194,61 @@ const C=window.HERO_CONFIG||{};
 let sb=null;
 try{if(C.url&&C.key&&window.supabase)sb=window.supabase.createClient(C.url,C.key)}catch(e){}
 const avatarSrc=p=>p&&typeof p.avatar==='string'&&/^https:\/\//.test(p.avatar)?p.avatar:null;
-const fromRow=r=>({id:r.id,title:r.title,zone:r.zone,desc:r.descr,xp:r.xp,steps:Array.isArray(r.steps)?r.steps:[],status:r.status,guest:r.guest,by:r.by_name,created:Date.parse(r.created_at)||0,doneAt:r.done_at,lat:r.lat,lng:r.lng});
-const toRow=q=>({title:q.title,zone:q.zone||'',descr:q.desc||'',xp:q.xp|0,steps:q.steps||[],status:q.status||'active',lat:q.lat??null,lng:q.lng??null});
+const num=v=>v==null||v===''?null:Number(v);
+const fromRow=r=>({id:r.id,title:r.title,zone:r.zone,desc:r.descr,xp:r.xp,steps:Array.isArray(r.steps)?r.steps:[],status:r.status,guest:r.guest,by:r.by_name,created:Date.parse(r.created_at)||0,doneAt:r.done_at,lat:num(r.lat),lng:num(r.lng),deadline:r.deadline||null,price:num(r.price_uah),agreed:num(r.agreed_uah),paidAt:r.paid_at});
 const msg=e=>{const m=String(e&&e.message||e||'');
   if(/row-level security|permission/i.test(m))return 'Немає прав на цю зміну.';
   if(/переповнений/.test(m))return 'Журнал переповнений новими квестами.';
   if(/Invalid login/i.test(m))return 'Невірна пошта або пароль.';
+  if(/jar_url/i.test(m))return 'Посилання на банку має виглядати так: https://send.monobank.ua/jar/…';
   if(/fetch|network/i.test(m))return 'Немає зв\'язку з базою.';
   return 'Не вдалося: '+m.slice(0,120)};
 async function q(p){const r=await p;if(r.error)throw r.error;return r.data}
+
+// ---------- дати ----------
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const today=()=>ymd(new Date());
+const parseYmd=s=>{const [y,m,d]=String(s).split('-').map(Number);return new Date(y,m-1,d)};
+const fmtD=s=>{if(!s)return '';const d=parseYmd(s);return pad(d.getDate())+'.'+pad(d.getMonth()+1)+'.'+d.getFullYear()};
+const addDays=(s,n)=>{const d=parseYmd(s);d.setDate(d.getDate()+n);return ymd(d)};
+const daysTo=s=>Math.round((parseYmd(s)-parseYmd(today()))/864e5);
+const money=n=>Number(n).toLocaleString('uk-UA')+' грн';
+
+// ---------- досвід ----------
+const stepsOf=q=>Array.isArray(q.steps)?q.steps:[];
+const hasPin=q=>Number.isFinite(q.lat)&&Number.isFinite(q.lng);
+const home=()=>{const p=S.profile||{};return Number.isFinite(p.home_lat)&&Number.isFinite(p.home_lng)?{lat:p.home_lat,lng:p.home_lng}:null};
+function km(a,b){const R=6371,r=x=>x*Math.PI/180,dA=r(b.lat-a.lat),dO=r(b.lng-a.lng);const h=Math.sin(dA/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dO/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+function xpCalc(q,doneDay){
+  const n=stepsOf(q).length,h=home(),k=h&&hasPin(q)?km(h,q):null;
+  const kmXP=k==null?0:Math.round(Math.min(k,XP.kmCap)*XP.perKm);
+  const sub=XP.base+n*XP.step+kmXP;
+  const by=q.deadline?addDays(q.deadline,-XP.earlyDays):null;
+  const early=!!(by&&doneDay&&doneDay<=by);
+  return {n,k,kmXP,sub,by,early,total:Math.round(sub*(early?1+XP.early:1)),bonus:Math.round(sub*(1+XP.early))};
+}
 
 async function load(){
   if(!sb){note('Журнал ще не підключено до бази. Заповни config.js.');S.loaded=true;render();return}
   try{
     const [qs,pr,ses]=await Promise.all([q(sb.from('quests').select('*').order('created_at')),q(sb.from('profile').select('*').eq('id',1).maybeSingle()),sb.auth.getSession()]);
     S.quests=qs.map(fromRow);S.profile=pr||{};
+    ['home_lat','home_lng'].forEach(k=>S.profile[k]=num(S.profile[k]));
     const uid=ses.data?.session?.user?.id;
     S.owner=false;if(uid){try{S.owner=!!(await q(sb.rpc('is_owner')))}catch(e){}}
+    S.contacts={};if(S.owner){try{(await q(sb.from('quest_contacts').select('quest_id,contact'))).forEach(c=>S.contacts[c.quest_id]=c.contact)}catch(e){}}
     S.loaded=true;note('');
     if(!S.sel||!S.quests.find(x=>x.id===S.sel)){const L=list();S.sel=L[0]?.id||null}
   }catch(e){S.loaded=true;note('Журнал зараз недоступний. Спробуй оновити сторінку пізніше.')}
-  const sig=JSON.stringify([S.quests,S.profile,S.owner,S.sel]);
+  const sig=JSON.stringify([S.quests,S.profile,S.owner,S.sel,S.contacts]);
   if(sig===load.sig&&!load.force){return}load.sig=sig;load.force=false;
   if(!S.mode)render();else{renderHero();renderList()}
 }
 async function run(fn,ok){try{await fn();load.force=true;if(ok)toast(ok);await load();return true}catch(e){toast(msg(e));return false}}
 
 const totalXp=()=>S.quests.filter(q=>q.status==='done').reduce((a,q)=>a+(+q.xp||0),0);
-const stepsOf=q=>Array.isArray(q.steps)?q.steps:[];
-const ready=q=>{const s=stepsOf(q);return q.status!=='done'&&s.length>0&&s.every(x=>x.d)};
+const ready=q=>{const s=stepsOf(q);return q.status==='active'&&s.length>0&&s.every(x=>x.d)};
 
 function renderHero(){
   const p=S.profile||{},xp=totalXp(),lvl=Math.floor(xp/PER)+1,into=xp%PER;
@@ -230,23 +265,50 @@ function renderHero(){
   $('#sDone').textContent=S.quests.filter(q=>q.status==='done').length;
   $('#sXp').textContent=xp;
   $('#editHero').hidden=!S.owner;$('#logoutBtn').hidden=!S.owner;$('#loginBtn').hidden=S.owner||!sb;
-  $('#newQ').hidden=!sb;$('#newQ').textContent=S.owner?'+ Новий квест':'+ Запропонувати квест';
+  $('#newQ').hidden=!sb;$('#newQ').textContent=S.owner?'+ Новий квест':'+ Замовити квест';
 }
-function list(){return S.quests.filter(q=>S.tab==='done'?q.status==='done':q.status!=='done').sort((a,b)=>(a.created||0)-(b.created||0))}
+const ORDER={proposed:0,approved:1,active:2,done:3};
+function list(){return S.quests.filter(q=>S.tab==='done'?q.status==='done':q.status!=='done').sort((a,b)=>S.tab==='done'?(Date.parse(b.doneAt)||0)-(Date.parse(a.doneAt)||0):(ORDER[a.status]-ORDER[b.status])||((a.deadline||'9999')<(b.deadline||'9999')?-1:(a.deadline||'9999')>(b.deadline||'9999')?1:(a.created||0)-(b.created||0)))}
+function dlText(q){if(!q.deadline||q.status==='done')return '';const d=daysTo(q.deadline);return d<0?'прострочено':d===0?'дедлайн сьогодні':'до '+fmtD(q.deadline).slice(0,5)}
 function renderList(){
   document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===S.tab));
   if(!S.loaded){$('#qlist').innerHTML='<li class="empty">Відкриваю журнал…</li>';return}
   const L=list();
   $('#qlist').innerHTML=L.length?L.map(q=>{
     const s=stepsOf(q),n=s.filter(x=>x.d).length;
-    const m=q.status==='done'?'<span class="mark ok">✓</span>':q.guest?'<span class="mark new">!</span>':ready(q)?'<span class="mark">?</span>':'<span class="mark">!</span>';
-    return `<li><button type="button" data-q="${esc(q.id)}" aria-current="${q.id===S.sel}">${m}<span>${esc(q.title)}${q.guest?`<small>Новий${q.by?', від '+esc(q.by):''}</small>`:''}</span><span class="cnt">${s.length?n+'/'+s.length:''}</span></button></li>`}).join('')
+    const m=q.status==='done'?'<span class="mark ok">✓</span>':q.status==='proposed'?'<span class="mark new">!</span>':q.status==='approved'?'<span class="mark new">₴</span>':ready(q)?'<span class="mark">?</span>':'<span class="mark">!</span>';
+    const sub=[q.status==='proposed'?'Пропозиція'+(q.by?', від '+q.by:''):q.status==='approved'?'Чекає оплати':'',dlText(q)].filter(Boolean).join(', ');
+    return `<li><button type="button" data-q="${esc(q.id)}" aria-current="${q.id===S.sel}">${m}<span>${esc(q.title)}${sub?`<small${q.deadline&&q.status!=='done'&&daysTo(q.deadline)<0?' class="late"':''}>${esc(sub)}</small>`:''}</span><span class="cnt">${s.length?n+'/'+s.length:''}</span></button></li>`}).join('')
     :`<li class="empty">${S.tab==='done'?'Ще жодного зданого квесту.':'Активних квестів немає. Час шукати пригоди.'}</li>`;
 }
 const LISTR=(window.heroAvatar?heroAvatar.races:['Людина']),LISTC=(window.heroAvatar?heroAvatar.classes:['Воїн']);
 const DL=`<datalist id="races">${LISTR.map(x=>'<option>'+esc(x)).join('')}</datalist><datalist id="classes">${LISTC.map(x=>'<option>'+esc(x)).join('')}</datalist>`;
 const curLvl=()=>Math.floor(totalXp()/PER)+1;
 const genAv=(p,l)=>window.heroAvatar?heroAvatar({race:p.race,cls:p.cls,level:l}):emblem();
+function xpBreak(x){return `база ${XP.base} + завдання ${x.n}×${XP.step}`+(x.k==null?(home()?' + відстань: точку не вказано':''):` + відстань ${x.k.toFixed(1).replace('.',',')} км×${XP.perKm}`+(x.k>XP.kmCap?` (зараховано до ${XP.kmCap} км)`:''))}
+function updXpPrev(){
+  const el=$('#xpprev');if(!el)return;
+  const n=($('#q_steps')?.value||'').split('\n').filter(x=>x.trim()).length;
+  const fake={steps:Array(n).fill({t:'x'}),lat:S.pin?.lat,lng:S.pin?.lng,deadline:$('#q_deadline')?.value||null};
+  const x=xpCalc(fake,null);if(x.by&&x.by<today())x.by=null;
+  el.innerHTML=`Орієнтовний досвід: <b>${x.sub}</b> (${esc(xpBreak(x))}).`+(x.by?` Якщо здати до ${fmtD(x.by)}: <b>${x.bonus}</b>.`:'');
+}
+function payBlock(q,own){
+  const jar=S.profile.jar_url&&JAR_RE.test(S.profile.jar_url)?S.profile.jar_url:null;
+  if(q.status==='proposed'){
+    let s=`<h3>Оплата</h3><p class="desc">${q.price!=null?`Бажана оплата: <b>${money(q.price)}</b>.`:'Ціну не вказано.'} Квест чекає на підтвердження героя.</p>`;
+    if(own)s+=`<div class="f agree"><label for="agree">Погоджена сума, грн</label><div class="srow"><input id="agree" type="number" min="0" max="1000000" step="50" value="${esc(q.price??0)}"><button class="btn" type="button" data-act="approve">Підтвердити квест</button></div><small>Якщо сума 0, квест почнеться одразу, без оплати.</small></div>`;
+    return s;
+  }
+  if(q.status==='approved'){
+    let s=`<h3>Оплата</h3><p class="desc">Погоджена оплата: <b>${money(q.agreed||0)}</b>. Квест почнеться, коли надійде оплата.</p>`;
+    s+=jar?`<div class="maplinks"><a href="${esc(jar)}" target="_blank" rel="noopener">Оплатити ${esc(money(q.agreed||0))} через банку Monobank</a></div><small>Сума вводиться на сторінці банки. У коментарі до платежу вкажи назву квесту: «${esc(q.title)}».</small>`:'<p class="desc"><small>Герой ще не додав посилання для оплати.</small></p>';
+    if(own)s+=`<div class="acts"><button class="btn" type="button" data-act="paid">Оплату отримано, почати квест</button></div>`;
+    return s;
+  }
+  if(q.agreed)return `<h3>Оплата</h3><p class="desc">Оплачено: <b>${money(q.agreed)}</b>${q.paidAt?' ('+fmtD(ymd(new Date(q.paidAt)))+')':''}.</p>`;
+  return '';
+}
 function renderMain(){
   dropMaps();
   const m=$('#main');
@@ -261,69 +323,85 @@ function renderMain(){
     <div class="f"><label for="p_name">Ім'я</label><input id="p_name" maxlength="60" value="${esc(p.name)}"></div>
     <div class="row2"><div class="f"><label for="p_race">Раса</label><input id="p_race" list="races" maxlength="40" value="${esc(p.race)}"></div>
     <div class="f"><label for="p_cls">Клас</label><input id="p_cls" list="classes" maxlength="40" value="${esc(p.cls)}"></div></div>
-    <div class="f"><label for="p_motto">Девіз</label><input id="p_motto" maxlength="120" value="${esc(p.motto)}"></div>${DL}
+    <div class="f"><label for="p_motto">Девіз</label><input id="p_motto" maxlength="120" value="${esc(p.motto)}"></div>
+    <div class="f"><label for="p_jar">Посилання на банку Monobank для оплати квестів</label><input id="p_jar" type="url" maxlength="120" placeholder="https://send.monobank.ua/jar/…" value="${esc(p.jar_url)}"><small>Його побачать замовники після того, як ти підтвердиш їхній квест.</small></div>
+    <div class="f"><label>Дім</label><small>${home()?esc(p.home_label||'вказано')+'. Від цієї точки рахується відстань для досвіду.':'Не вказано, тож відстань не враховується.'}</small></div>${DL}
     <div class="acts"><button class="btn" ${S.busy?'disabled':''}>${S.busy?'Зберігаю…':'Зберегти'}</button><button class="btn ghost" type="button" data-act="cancel">Скасувати</button></div></form>`;return}
   if(S.mode==='new'||(S.mode==='edit'&&S.owner)){
-    const q=S.mode==='edit'?S.quests.find(x=>x.id===S.sel)||{}:{xp:100};
+    const q=S.mode==='edit'?S.quests.find(x=>x.id===S.sel)||{}:{};
+    const guest=!S.owner;
     m.innerHTML=`<form class="page" id="qform">
-    <h2>${S.mode==='new'?(S.owner?'Новий квест':'Запропонувати квест'):'Редагувати квест'}</h2>
-    ${S.owner?'':'<div class="f"><label for="q_by">Твоє ім\'я</label><input id="q_by" maxlength="40" autocomplete="nickname"><small>Необов\'язково. Буде видно поруч із квестом.</small></div>'}
+    <h2>${S.mode==='new'?(S.owner?'Новий квест':'Замовити квест'):'Редагувати квест'}</h2>
+    ${guest?'<p class="desc"><small>Опиши завдання й вкажи бажану оплату. Після того як герой підтвердить квест, тут з\'явиться посилання для оплати. Квест почнеться після оплати.</small></p><div class="row2"><div class="f"><label for="q_by">Твоє ім\'я</label><input id="q_by" maxlength="40" autocomplete="nickname"><small>Буде видно всім поруч із квестом.</small></div><div class="f"><label for="q_contact">Як з тобою зв\'язатися</label><input id="q_contact" maxlength="120" placeholder="Telegram, телефон або пошта"><small>Бачить лише герой.</small></div></div>':''}
     <div class="f"><label for="q_title">Назва квесту</label><input id="q_title" required maxlength="120" value="${esc(q.title)}"></div>
+    <div class="f"><label for="q_desc">Опис</label><textarea id="q_desc" maxlength="2000">${esc(q.desc)}</textarea></div>
+    <div class="f"><label for="q_steps">Завдання</label><textarea id="q_steps" maxlength="3000">${esc(stepsOf(q).map(s=>s.t).join('\n'))}</textarea><small>Кожне завдання з нового рядка.</small></div>
+    <div class="row2"><div class="f"><label for="q_deadline">Дедлайн</label><input id="q_deadline" type="date" ${S.mode==='new'?`min="${today()}"`:''} value="${esc(q.deadline||'')}"></div>
+    <div class="f"><label for="q_price">${guest?'Бажана оплата, грн':'Оплата, грн (необов\'язково)'}</label><input id="q_price" type="number" min="0" max="1000000" step="50" ${guest?'required':''} value="${esc(q.price??'')}"></div></div>
     <div class="f"><label for="q_zone">Локація або адреса</label><div class="srow"><input id="q_zone" maxlength="200" value="${esc(q.zone)}" placeholder="Напр.: бульвар Шевченка 13, Київ"><button class="btn ghost small" type="button" data-act="geo">Знайти</button></div>
       <ul class="geo" id="geo"></ul>
       <div class="qmap" id="fmap"></div>
       <div class="hint"><small id="geonote">${S.pin?'Точку поставлено. Можна перетягнути або натиснути на карті в іншому місці.':'Знайди адресу або натисни на карті, щоб поставити точку.'}</small>${S.pin?'<button class="btn ghost small" type="button" data-act="geoclear">Прибрати точку</button>':''}</div></div>
-    <div class="f"><label for="q_xp">Нагорода, досвіду</label><input id="q_xp" type="number" min="0" max="${S.owner?10000:500}" step="10" value="${esc(q.xp??100)}" style="max-width:200px"></div>
-    <div class="f"><label for="q_desc">Опис</label><textarea id="q_desc" maxlength="2000">${esc(q.desc)}</textarea></div>
-    <div class="f"><label for="q_steps">Завдання</label><textarea id="q_steps" maxlength="3000">${esc(stepsOf(q).map(s=>s.t).join('\n'))}</textarea><small>Кожне завдання з нового рядка.</small></div>
-    <div class="acts"><button class="btn" ${S.busy?'disabled':''}>${S.mode==='new'?'Додати квест':'Зберегти'}</button><button class="btn ghost" type="button" data-act="cancel">Скасувати</button></div></form>`;
-    initFormMap();if(!S.busy)$('#q_title').focus();return}
+    <p class="xpprev" id="xpprev"></p>
+    <div class="acts"><button class="btn" ${S.busy?'disabled':''}>${S.mode==='new'?(guest?'Надіслати замовлення':'Додати квест'):'Зберегти'}</button><button class="btn ghost" type="button" data-act="cancel">Скасувати</button></div></form>`;
+    initFormMap();updXpPrev();if(!S.busy)$('#q_title').focus();return}
   const q=S.quests.find(x=>x.id===S.sel);
   if(!q){m.innerHTML=`<div class="page"><h2>Журнал відкрито</h2><p class="desc">${S.loaded?'Обери квест зліва або додай новий.':'Завантаження…'}</p></div>`;return}
-  const s=stepsOf(q),n=s.filter(x=>x.d).length,done=q.status==='done',own=S.owner;
+  const s=stepsOf(q),n=s.filter(x=>x.d).length,done=q.status==='done',own=S.owner,act=q.status==='active';
+  const x=xpCalc(q,null),dd=q.deadline?daysTo(q.deadline):null;if(x.by&&x.by<today())x.by=null;
+  const ST={proposed:'Пропозиція: чекає на підтвердження',approved:'Підтверджено: чекає оплати',active:'Квест триває',done:'Квест виконано'};
   m.innerHTML=`<article class="page">
     <h2>${esc(q.title)}</h2>
     ${q.zone?`<div class="zone">Локація: ${esc(q.zone)}</div>`:''}
-    ${q.by?`<span class="status guest">Квест додав(ла) ${esc(q.by)}</span>`:q.guest?'<span class="status guest">Квест від гостя</span>':''}
-    ${done?'<span class="status ok">Квест виконано</span>':ready(q)?'<span class="status">Усе готово, можна здавати</span>':''}
+    <span class="status ${done?'ok':q.status==='active'?'':'guest'}">${ST[q.status]||''}</span>${ready(q)?'<span class="status">Усе готово, можна здавати</span>':''}
+    ${q.by?`<span class="status guest">Замовник: ${esc(q.by)}</span>`:''}
+    ${q.deadline?`<span class="status${!done&&dd<0?' bad':''}">Дедлайн: ${fmtD(q.deadline)}${done?'':dd<0?', прострочено':dd===0?', сьогодні':', залишилось днів: '+dd}</span>`:''}
+    ${own&&S.contacts[q.id]?`<p class="desc"><small>Контакт замовника (бачиш лише ти): ${esc(S.contacts[q.id])}</small></p>`:''}
     ${q.desc?`<h3>Опис</h3><p class="desc">${esc(q.desc)}</p>`:''}
-    ${s.length?`<h3>Завдання ${n}/${s.length}</h3><ul class="steps">${s.map((x,i)=>`<li><label class="${x.d?'done':''}"><input type="checkbox" data-step="${i}" ${x.d?'checked':''} ${done||!own?'disabled':''}><span>${esc(x.t)}</span></label></li>`).join('')}</ul>`:''}
+    ${s.length?`<h3>Завдання ${n}/${s.length}</h3><ul class="steps">${s.map((y,i)=>`<li><label class="${y.d?'done':''}"><input type="checkbox" data-step="${i}" ${y.d?'checked':''} ${!act||!own?'disabled':''}><span>${esc(y.t)}</span></label></li>`).join('')}</ul>`:''}
     ${hasPin(q)?`<h3>На карті</h3><div class="qmap" id="vmap"></div><div class="maplinks"><a href="${gmaps(q,'search')}" target="_blank" rel="noopener">Відкрити в Google Картах</a><a href="${gmaps(q,'dir')}" target="_blank" rel="noopener">Маршрут</a></div>`:''}
-    <h3>Нагорода</h3><div class="reward"><span class="coin"></span>${esc(+q.xp||0)} досвіду</div>
+    ${payBlock(q,own)}
+    <h3>Досвід</h3><div class="reward"><span class="coin"></span>${done?`${esc(+q.xp||0)} досвіду отримано`:`${x.sub} досвіду`+(x.by?`, або ${x.bonus}, якщо здати до ${fmtD(x.by)}`:'')}</div>
+    ${done?'':`<p class="desc"><small>${esc(xpBreak(x))}${x.by?'. Бонус +'+Math.round(XP.early*100)+'% за здачу щонайменше за '+XP.earlyDays+' дні до дедлайну':''}.</small></p>`}
     ${own?`<div class="acts">
-      ${done?'<button class="btn ghost" type="button" data-act="reopen">Повернути в активні</button>':`<button class="btn" type="button" data-act="turnin" ${s.length&&!ready(q)?'disabled':''}>Здати квест</button>`}
+      ${done?'<button class="btn ghost" type="button" data-act="reopen">Повернути в активні</button>':act?`<button class="btn" type="button" data-act="turnin" ${s.length&&!ready(q)?'disabled':''}>Здати квест</button>`:''}
       <button class="btn ghost" type="button" data-act="edit">Редагувати</button>
-      ${S.confirmDel?'<span class="warn">Видалити назавжди?</span><button class="btn small" type="button" data-act="delyes">Так</button><button class="btn ghost small" type="button" data-act="delno">Ні</button>':'<button class="btn ghost" type="button" data-act="del">Видалити</button>'}
+      ${S.confirmDel?'<span class="warn">Видалити назавжди?</span><button class="btn small" type="button" data-act="delyes">Так</button><button class="btn ghost small" type="button" data-act="delno">Ні</button>':`<button class="btn ghost" type="button" data-act="del">${q.status==='proposed'?'Відхилити й видалити':'Видалити'}</button>`}
     </div>`:''}
   </article>`;
   if(hasPin(q))initViewMap(q);
 }
 function render(){renderHero();renderList();renderMain()}
-const hasPin=q=>Number.isFinite(q.lat)&&Number.isFinite(q.lng);
 const gmaps=(q,kind)=>kind==='dir'?'https://www.google.com/maps/dir/?api=1&destination='+q.lat+','+q.lng:'https://www.google.com/maps/search/?api=1&query='+q.lat+','+q.lng;
 let fmap=null,vmap=null,fpin=null;
 function dropMaps(){try{fmap&&fmap.remove()}catch(e){}try{vmap&&vmap.remove()}catch(e){}fmap=vmap=fpin=null}
-const pinIcon=()=>L.divIcon({className:'',html:'<div class="qpin"><b>!</b></div>',iconSize:[30,30],iconAnchor:[15,30]});
+const pinIcon=(t='!')=>L.divIcon({className:'',html:'<div class="qpin"><b>'+t+'</b></div>',iconSize:[30,30],iconAnchor:[15,30]});
+const homeIcon=()=>L.divIcon({className:'',html:'<div class="hpin">⌂</div>',iconSize:[26,26],iconAnchor:[13,13]});
 const tiles=m=>L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(m);
 const KYIV=[50.4501,30.5234];
 function setPin(lat,lng,zoom){
   S.pin={lat:+(+lat).toFixed(6),lng:+(+lng).toFixed(6)};
-  if(!fmap)return;
-  if(fpin)fpin.setLatLng([S.pin.lat,S.pin.lng]);else{fpin=L.marker([S.pin.lat,S.pin.lng],{icon:pinIcon(),draggable:true}).addTo(fmap);fpin.on('dragend',()=>{const p=fpin.getLatLng();S.pin={lat:+p.lat.toFixed(6),lng:+p.lng.toFixed(6)}})}
-  if(zoom)fmap.setView([S.pin.lat,S.pin.lng],zoom);
+  if(fmap){
+    if(fpin)fpin.setLatLng([S.pin.lat,S.pin.lng]);else{fpin=L.marker([S.pin.lat,S.pin.lng],{icon:pinIcon(),draggable:true}).addTo(fmap);fpin.on('dragend',()=>{const p=fpin.getLatLng();S.pin={lat:+p.lat.toFixed(6),lng:+p.lng.toFixed(6)};updXpPrev()})}
+    if(zoom)fmap.setView([S.pin.lat,S.pin.lng],zoom);
+  }
   const n=$('#geonote');if(n)n.textContent='Точку поставлено. Можна перетягнути або натиснути на карті в іншому місці.';
   if(!$('[data-act=geoclear]')){const h=n&&n.parentNode;if(h)h.insertAdjacentHTML('beforeend','<button class="btn ghost small" type="button" data-act="geoclear">Прибрати точку</button>')}
+  updXpPrev();
 }
+function addHome(m){const h=home();if(h)L.marker([h.lat,h.lng],{icon:homeIcon(),interactive:false}).addTo(m)}
 function initFormMap(){
   if(!window.L||!$('#fmap'))return;
-  fmap=L.map('fmap',{scrollWheelZoom:false}).setView(S.pin?[S.pin.lat,S.pin.lng]:KYIV,S.pin?16:11);tiles(fmap);
+  const h=home();
+  fmap=L.map('fmap',{scrollWheelZoom:false}).setView(S.pin?[S.pin.lat,S.pin.lng]:h?[h.lat,h.lng]:KYIV,S.pin?15:12);tiles(fmap);addHome(fmap);
   fmap.on('click',e=>setPin(e.latlng.lat,e.latlng.lng));
   if(S.pin)setPin(S.pin.lat,S.pin.lng);
 }
 function initViewMap(q){
   if(!window.L||!$('#vmap'))return;
-  vmap=L.map('vmap',{scrollWheelZoom:false}).setView([q.lat,q.lng],16);tiles(vmap);
+  vmap=L.map('vmap',{scrollWheelZoom:false});tiles(vmap);addHome(vmap);
   L.marker([q.lat,q.lng],{icon:pinIcon()}).addTo(vmap);
+  const h=home();if(h){L.polyline([[h.lat,h.lng],[q.lat,q.lng]],{color:'#5a1a0c',weight:2,dashArray:'6 6'}).addTo(vmap);vmap.fitBounds([[h.lat,h.lng],[q.lat,q.lng]],{padding:[40,40],maxZoom:16})}else vmap.setView([q.lat,q.lng],16);
 }
 async function geoSearch(){
   const qv=$('#q_zone').value.trim(),ul=$('#geo');if(!qv){toast('Спершу впиши адресу або назву місця.');return}
@@ -344,6 +422,7 @@ async function shrink(file){
     return await new Promise(r=>c.toBlob(b=>r(b||file),'image/jpeg',.9));}catch(e){return file}
 }
 const avPath=u=>{const m=/\/avatars\/([^?#]+)$/.exec(u||'');return m?decodeURIComponent(m[1]):null};
+function levelUp(before){const after=Math.floor(totalXp()/PER);const l=$('#lvl');l.classList.remove('pop');void l.offsetWidth;l.classList.add('pop');return after>before?'Новий рівень! '+(after+1)+'-й рівень.':null}
 
 document.addEventListener('click',async e=>{
   const t=e.target.closest('button');if(!t)return;
@@ -352,33 +431,39 @@ document.addEventListener('click',async e=>{
   if(t.dataset.geo!=null){const g=S.geo&&S.geo[+t.dataset.geo];if(g){setPin(g.lat,g.lng,16);$('#geo').innerHTML=''}return}
   if(t.id==='newQ'){S.mode='new';S.pin=null;render();return}
   if(t.id==='loginBtn'){S.mode='login';render();return}
-  if(t.id==='logoutBtn'){await sb.auth.signOut();S.mode=null;toast('Ти вийшов.');load();return}
+  if(t.id==='logoutBtn'){await sb.auth.signOut();S.mode=null;toast('Ти вийшов.');load.force=true;load();return}
   if(t.id==='editHero'){S.mode='profile';S.avFile=null;S.avUrl=null;render();return}
   const a=t.dataset.act,q0=S.quests.find(x=>x.id===S.sel);
   if(a==='geo'){geoSearch();return}
-  if(a==='geoclear'){S.pin=null;if(fpin&&fmap){fmap.removeLayer(fpin);fpin=null}const n=$('#geonote');if(n)n.textContent='Знайди адресу або натисни на карті, щоб поставити точку.';t.remove();return}
+  if(a==='geoclear'){S.pin=null;if(fpin&&fmap){fmap.removeLayer(fpin);fpin=null}const n=$('#geonote');if(n)n.textContent='Знайди адресу або натисни на карті, щоб поставити точку.';t.remove();updXpPrev();return}
   if(a==='cancel'){S.mode=null;S.avFile=null;S.avUrl=null;render()}
-  else if(a==='avrm'){const keep={race:$('#p_race')?.value,cls:$('#p_cls')?.value,name:$('#p_name')?.value,motto:$('#p_motto')?.value};S.avFile='remove';S.avUrl=null;renderMain();for(const [k,v] of Object.entries(keep)){const el=$('#p_'+k);if(el&&v!=null)el.value=v}const pv=$('#pv');if(pv)pv.innerHTML=genAv(keep,curLvl())}
+  else if(a==='avrm'){const keep={race:$('#p_race')?.value,cls:$('#p_cls')?.value,name:$('#p_name')?.value,motto:$('#p_motto')?.value,jar:$('#p_jar')?.value};S.avFile='remove';S.avUrl=null;renderMain();for(const [k,v] of Object.entries(keep)){const el=$('#p_'+k);if(el&&v!=null)el.value=v}const pv=$('#pv');if(pv)pv.innerHTML=genAv(keep,curLvl())}
   else if(!S.owner)return;
   else if(a==='edit'){S.mode='edit';S.pin=q0&&hasPin(q0)?{lat:q0.lat,lng:q0.lng}:null;render()}
   else if(a==='del'){S.confirmDel=true;render()}
   else if(a==='delno'){S.confirmDel=false;render()}
   else if(a==='delyes'&&q0){S.confirmDel=false;S.sel=null;run(()=>q(sb.from('quests').delete().eq('id',q0.id)),'Квест видалено з журналу.')}
-  else if(a==='turnin'&&q0){const before=Math.floor(totalXp()/PER);S.tab='done';
-    if(await run(()=>upd(q0.id,{status:'done',done_at:new Date().toISOString(),guest:false}))){const after=Math.floor(totalXp()/PER);toast(after>before?'Новий рівень! '+(after+1)+'-й рівень.':'Квест здано: +'+(+q0.xp||0)+' досвіду.');const l=$('#lvl');l.classList.remove('pop');void l.offsetWidth;l.classList.add('pop')}}
+  else if(a==='approve'&&q0){const amt=Math.max(0,Math.min(1000000,Math.round(+$('#agree').value||0)));
+    run(()=>upd(q0.id,amt>0?{status:'approved',agreed_uah:amt}:{status:'active',agreed_uah:null,paid_at:null}),amt>0?'Квест підтверджено. Замовник побачить посилання для оплати.':'Квест підтверджено й розпочато.')}
+  else if(a==='paid'&&q0){run(()=>upd(q0.id,{status:'active',paid_at:new Date().toISOString()}),'Оплату зараховано. Квест почався!')}
+  else if(a==='turnin'&&q0){const before=Math.floor(totalXp()/PER),x=xpCalc(q0,today());S.tab='done';
+    if(await run(()=>upd(q0.id,{status:'done',done_at:new Date().toISOString(),xp:x.total}))){toast(levelUp(before)||('Квест здано: +'+x.total+' досвіду'+(x.early?', з бонусом за швидкість!':'.')))}}
   else if(a==='reopen'&&q0){S.tab='active';run(()=>upd(q0.id,{status:'active',done_at:null}))}
 });
 document.addEventListener('input',e=>{
   if((e.target.id==='p_race'||e.target.id==='p_cls')&&!S.avUrl&&(S.avFile==='remove'||!avatarSrc(S.profile))){const pv=$('#pv');if(pv)pv.innerHTML=genAv({race:$('#p_race').value,cls:$('#p_cls').value},curLvl())}
+  if(e.target.id==='q_steps'||e.target.id==='q_deadline')updXpPrev();
 });
 document.addEventListener('change',e=>{
+  if(e.target.id==='q_deadline'){updXpPrev();return}
   if(e.target.id==='p_av'){const f=e.target.files?.[0];if(!f)return;if(!/^image\//.test(f.type)){toast('Обери файл зображення.');return}
-    S.avFile=f;try{S.avUrl=URL.createObjectURL(f)}catch(x){S.avUrl=null}renderMain();return}
+    const keep={race:$('#p_race')?.value,cls:$('#p_cls')?.value,name:$('#p_name')?.value,motto:$('#p_motto')?.value,jar:$('#p_jar')?.value};
+    S.avFile=f;try{S.avUrl=URL.createObjectURL(f)}catch(x){S.avUrl=null}renderMain();for(const [k,v] of Object.entries(keep)){const el=$('#p_'+k);if(el&&v!=null)el.value=v}return}
   const i=e.target.dataset?.step;if(i==null||!S.owner)return;
-  const q0=S.quests.find(x=>x.id===S.sel);if(!q0)return;
+  const q0=S.quests.find(x=>x.id===S.sel);if(!q0||q0.status!=='active')return;
   const steps=stepsOf(q0).map((s,k)=>k==i?{t:s.t,d:e.target.checked}:{t:s.t,d:!!s.d});
   q0.steps=steps;renderList();
-  run(()=>upd(q0.id,{steps,guest:false}));
+  run(()=>upd(q0.id,{steps}));
 });
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='q_zone'){e.preventDefault();geoSearch()}});
 document.addEventListener('submit',async e=>{
@@ -388,9 +473,11 @@ document.addEventListener('submit',async e=>{
     try{const r=await sb.auth.signInWithPassword({email:em,password:pw});if(r.error)throw r.error;
       const own=await q(sb.rpc('is_owner'));if(!own){await sb.auth.signOut();throw new Error('Цей обліковий запис не є власником журналу.')}
       S.mode=null;toast('Вітаю, герою!');}catch(err){toast(err.message&&/власником/.test(err.message)?err.message:msg(err))}
-    S.busy=false;await load();if(S.mode)renderMain();return}
+    S.busy=false;load.force=true;await load();if(S.mode)renderMain();return}
   if(id==='pform'){
-    const prof={name:$('#p_name').value.trim(),race:$('#p_race').value.trim(),cls:$('#p_cls').value.trim(),motto:$('#p_motto').value.trim()};
+    const jar=$('#p_jar').value.trim();
+    if(jar&&!JAR_RE.test(jar)){toast('Посилання на банку має виглядати так: https://send.monobank.ua/jar/…');return}
+    const prof={name:$('#p_name').value.trim(),race:$('#p_race').value.trim(),cls:$('#p_cls').value.trim(),motto:$('#p_motto').value.trim(),jar_url:jar||null};
     S.busy=true;renderMain();
     const old=S.profile.avatar||null;
     const ok=await run(async()=>{
@@ -407,16 +494,19 @@ document.addEventListener('submit',async e=>{
     const old=S.mode==='edit'?S.quests.find(x=>x.id===S.sel):null;
     const prev=old?stepsOf(old):[];
     const steps=$('#q_steps').value.split('\n').map(x=>x.trim()).filter(Boolean).slice(0,30).map(t=>({t:t.slice(0,200),d:S.owner&&!!prev.find(p=>p.t===t&&p.d)}));
-    const body={title,zone:$('#q_zone').value.trim(),desc:$('#q_desc').value.trim(),xp:Math.max(0,Math.min(S.owner?10000:500,+$('#q_xp').value||0)),steps,status:old?.status||'active',lat:S.pin?S.pin.lat:null,lng:S.pin?S.pin.lng:null};
+    const pr=$('#q_price').value.trim();
+    const row={title,zone:$('#q_zone').value.trim(),descr:$('#q_desc').value.trim(),steps,lat:S.pin?S.pin.lat:null,lng:S.pin?S.pin.lng:null,deadline:$('#q_deadline').value||null,price_uah:pr===''?null:Math.max(0,Math.min(1000000,Math.round(+pr)))};
     const byName=S.owner?'':($('#q_by')?.value.trim()||'').slice(0,40);
+    const contact=S.owner?'':($('#q_contact')?.value.trim()||'').slice(0,120);
     S.busy=true;renderMain();
     let ok;
-    if(old)ok=await run(()=>upd(old.id,{...toRow(body),guest:false}),'Збережено.');
-    else{const row={...toRow(body),guest:!S.owner,by_name:byName,status:'active'};
-      const nid=crypto.randomUUID?crypto.randomUUID():null;if(nid)row.id=nid;
-      ok=await run(()=>q(sb.from('quests').insert(row)),S.owner?'Квест додано.':'Дякую! Квест додано до журналу героя.');if(ok&&nid)S.sel=nid}
+    if(old)ok=await run(()=>upd(old.id,row),'Збережено.');
+    else{const nid=crypto.randomUUID?crypto.randomUUID():null;
+      const ins={...row,xp:0,guest:!S.owner,by_name:byName,status:S.owner?'active':'proposed'};if(nid)ins.id=nid;
+      ok=await run(async()=>{await q(sb.from('quests').insert(ins));if(contact&&nid){try{await q(sb.from('quest_contacts').insert({quest_id:nid,contact}))}catch(err){toast('Квест надіслано, але контакт не зберігся.')}}},S.owner?'Квест додано.':'Дякую! Замовлення надіслано. Чекай на підтвердження героя.');
+      if(ok&&nid)S.sel=nid}
     S.busy=false;
-    if(ok){S.mode=null;S.tab=body.status==='done'?'done':'active';if(old)S.sel=old.id;render()}else renderMain();
+    if(ok){S.mode=null;S.tab='active';if(old)S.sel=old.id;render()}else renderMain();
   }
 });
 
