@@ -80,7 +80,7 @@ form.page{display:grid;gap:14px;align-content:start}
 .f textarea{min-height:96px;resize:vertical}
 .f small{color:var(--ink2)}
 .av{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
-.av .pv{width:84px;height:84px;border-radius:50%;overflow:hidden;border:2px solid #9c7d45;background:#1b130a;flex:none}
+.av .pv{width:110px;height:110px;border-radius:50%;overflow:hidden;border:2px solid #9c7d45;background:#1b130a;flex:none}
 .av .pv img,.av .pv svg{width:100%;height:100%;object-fit:cover;display:block}
 .av input[type=file]{border:none;background:none;padding:0}
 .own{display:flex;gap:8px;flex-wrap:wrap}
@@ -154,6 +154,7 @@ form.page{display:grid;gap:14px;align-content:start}
 <div class="toast" id="toast" hidden></div>
 
 <script src="config.js"></script>
+<script src="avatar.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
 <script>
 {
@@ -199,14 +200,14 @@ const ready=q=>{const s=stepsOf(q);return q.status!=='done'&&s.length>0&&s.every
 function renderHero(){
   const p=S.profile||{},xp=totalXp(),lvl=Math.floor(xp/PER)+1,into=xp%PER;
   const src=avatarSrc(p),pic=$('#pic');
-  if(src){if(pic.dataset.src!==src){pic.dataset.src=src;pic.innerHTML='';const im=new Image();im.alt='Аватар героя';im.src=src;im.onerror=()=>{pic.dataset.src='';pic.innerHTML=emblem()};pic.append(im)}}
-  else if(pic.dataset.src!=='none'){pic.dataset.src='none';pic.innerHTML=emblem()}
+  if(src){if(pic.dataset.src!==src){pic.dataset.src=src;pic.innerHTML='';const im=new Image();im.alt='Аватар героя';im.src=src;im.onerror=()=>{pic.dataset.src='';pic.innerHTML=genAv(p,lvl)};pic.append(im)}}
+  else{const key='gen|'+(p.race||'')+'|'+(p.cls||'')+'|'+lvl;if(pic.dataset.src!==key){pic.dataset.src=key;pic.innerHTML=genAv(p,lvl)}}
   $('#hname').textContent=p.name||'Безіменний герой';
   $('#hrc').textContent=[p.race,p.cls].filter(Boolean).join(', ')||'Раса й клас ще не обрано';
   $('#hmotto').textContent=p.motto?'«'+p.motto+'»':'';
   $('#lvl').textContent=lvl;
   $('#xpfill').style.width=(into/PER*100)+'%';
-  $('#xptxt').textContent=into+' / '+PER+' досвіду до '+(lvl+1)+' рівня';
+  $('#xptxt').textContent=into+' / '+PER+' досвіду до '+(lvl+1)+' рівня'+(window.heroAvatar?'. Ранг: '+heroAvatar.tierName(lvl):'');
   $('#sActive').textContent=S.quests.filter(q=>q.status!=='done').length;
   $('#sDone').textContent=S.quests.filter(q=>q.status==='done').length;
   $('#sXp').textContent=xp;
@@ -224,8 +225,10 @@ function renderList(){
     return `<li><button type="button" data-q="${esc(q.id)}" aria-current="${q.id===S.sel}">${m}<span>${esc(q.title)}${q.guest?`<small>Новий${q.by?', від '+esc(q.by):''}</small>`:''}</span><span class="cnt">${s.length?n+'/'+s.length:''}</span></button></li>`}).join('')
     :`<li class="empty">${S.tab==='done'?'Ще жодного зданого квесту.':'Активних квестів немає. Час шукати пригоди.'}</li>`;
 }
-const DL=`<datalist id="races"><option>Людина<option>Ельф<option>Нічний ельф<option>Дворф<option>Гном<option>Орк<option>Троль<option>Нежить<option>Таурен<option>Дренай</datalist>
-<datalist id="classes"><option>Воїн<option>Маг<option>Паладин<option>Жрець<option>Мисливець<option>Розбійник<option>Чорнокнижник<option>Друїд<option>Шаман<option>Лицар смерті</datalist>`;
+const LISTR=(window.heroAvatar?heroAvatar.races:['Людина']),LISTC=(window.heroAvatar?heroAvatar.classes:['Воїн']);
+const DL=`<datalist id="races">${LISTR.map(x=>'<option>'+esc(x)).join('')}</datalist><datalist id="classes">${LISTC.map(x=>'<option>'+esc(x)).join('')}</datalist>`;
+const curLvl=()=>Math.floor(totalXp()/PER)+1;
+const genAv=(p,l)=>window.heroAvatar?heroAvatar({race:p.race,cls:p.cls,level:l}):emblem();
 function renderMain(){
   const m=$('#main');
   if(S.mode==='login'){m.innerHTML=`<form class="page" id="lform"><h2>Вхід власника</h2>
@@ -234,8 +237,8 @@ function renderMain(){
     <div class="acts"><button class="btn" ${S.busy?'disabled':''}>Увійти</button><button class="btn ghost" type="button" data-act="cancel">Скасувати</button></div></form>`;$('#l_mail').focus();return}
   if(S.mode==='profile'&&S.owner){const p=S.profile||{};const cur=S.avUrl||(S.avFile==='remove'?null:avatarSrc(p));
     m.innerHTML=`<form class="page" id="pform"><h2>Профіль героя</h2>
-    <div class="f"><label for="p_av">Аватарка</label><div class="av"><div class="pv">${cur?`<img alt="" src="${esc(cur)}">`:emblem()}</div>
-      <div><input id="p_av" type="file" accept="image/*"><br>${cur?'<button class="btn ghost small" type="button" data-act="avrm">Прибрати аватарку</button>':''}</div></div></div>
+    <div class="f"><label for="p_av">Аватарка</label><div class="av"><div class="pv" id="pv">${cur?`<img alt="" src="${esc(cur)}">`:genAv(p,curLvl())}</div>
+      <div><small>${cur?'Зараз стоїть твоє фото.':'Портрет малюється сам за расою, класом і рівнем. Можна поставити своє фото:'}</small><br><input id="p_av" type="file" accept="image/*"><br>${cur?'<button class="btn ghost small" type="button" data-act="avrm">Повернути намальований портрет</button>':''}</div></div></div>
     <div class="f"><label for="p_name">Ім'я</label><input id="p_name" maxlength="60" value="${esc(p.name)}"></div>
     <div class="row2"><div class="f"><label for="p_race">Раса</label><input id="p_race" list="races" maxlength="40" value="${esc(p.race)}"></div>
     <div class="f"><label for="p_cls">Клас</label><input id="p_cls" list="classes" maxlength="40" value="${esc(p.cls)}"></div></div>
@@ -292,7 +295,7 @@ document.addEventListener('click',async e=>{
   if(t.id==='editHero'){S.mode='profile';S.avFile=null;S.avUrl=null;render();return}
   const a=t.dataset.act,q0=S.quests.find(x=>x.id===S.sel);
   if(a==='cancel'){S.mode=null;S.avFile=null;S.avUrl=null;render()}
-  else if(a==='avrm'){S.avFile='remove';S.avUrl=null;renderMain()}
+  else if(a==='avrm'){const keep={race:$('#p_race')?.value,cls:$('#p_cls')?.value,name:$('#p_name')?.value,motto:$('#p_motto')?.value};S.avFile='remove';S.avUrl=null;renderMain();for(const [k,v] of Object.entries(keep)){const el=$('#p_'+k);if(el&&v!=null)el.value=v}const pv=$('#pv');if(pv)pv.innerHTML=genAv(keep,curLvl())}
   else if(!S.owner)return;
   else if(a==='edit'){S.mode='edit';render()}
   else if(a==='del'){S.confirmDel=true;render()}
@@ -301,6 +304,9 @@ document.addEventListener('click',async e=>{
   else if(a==='turnin'&&q0){const before=Math.floor(totalXp()/PER);S.tab='done';
     if(await run(()=>upd(q0.id,{status:'done',done_at:new Date().toISOString(),guest:false}))){const after=Math.floor(totalXp()/PER);toast(after>before?'Новий рівень! '+(after+1)+'-й рівень.':'Квест здано: +'+(+q0.xp||0)+' досвіду.');const l=$('#lvl');l.classList.remove('pop');void l.offsetWidth;l.classList.add('pop')}}
   else if(a==='reopen'&&q0){S.tab='active';run(()=>upd(q0.id,{status:'active',done_at:null}))}
+});
+document.addEventListener('input',e=>{
+  if((e.target.id==='p_race'||e.target.id==='p_cls')&&!S.avUrl&&(S.avFile==='remove'||!avatarSrc(S.profile))){const pv=$('#pv');if(pv)pv.innerHTML=genAv({race:$('#p_race').value,cls:$('#p_cls').value},curLvl())}
 });
 document.addEventListener('change',e=>{
   if(e.target.id==='p_av'){const f=e.target.files?.[0];if(!f)return;if(!/^image\//.test(f.type)){toast('Обери файл зображення.');return}
