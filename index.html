@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Журнал героя</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+SC:wght@600;700&family=Alegreya:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday, playful but tidy
+   IDEA the quest log window of an old fantasy MMORPG: stone frame, parchment page, gold lettering, "!" over quest givers
+   PICTURE the hero's portrait (own avatar or drawn emblem) with level ring, and the open parchment quest page beside the list
+   COLOUR night stone ground, parchment page, brown ink, quest gold, a green for done
+   TYPE Cormorant SC display + Alegreya text (both Cyrillic)
+   LAYOUT laptop: hero band on top, below it list | parchment page; phone: hero, list, page stacked */
+:root{color-scheme:dark;--bg:#14110e;--stone:#231d17;--stone2:#2e261e;--edge:#4a3b2a;--gold:#f0b93a;--gold2:#c98d1e;--txt:#efe4cc;--mute:#b3a283;--parch:#ecdcb4;--parch2:#dcc794;--ink:#3b2613;--ink2:#6e5233;--green:#5fbf4a;--red:#c8432f;--blue:#6fb4ff}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg) radial-gradient(1200px 500px at 50% -10%,#3a2a17 0,transparent 70%);color:var(--txt);font:16px/1.5 Alegreya,Georgia,serif;overflow-x:clip;min-height:100vh}
+.wrap{max-width:1240px;margin:0 auto;padding-block:20px 40px;padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+h1,h2,h3{font-family:"Cormorant SC",Georgia,serif;font-weight:700;letter-spacing:-.01em;line-height:1.05;margin:0}
+button,input,textarea{font:inherit}
+.btn{background:linear-gradient(#8a2318,#5c140c);color:#ffd98a;border:1px solid #2a0a05;box-shadow:inset 0 1px 0 #c0503c,0 0 0 1px #b08435;border-radius:4px;padding:9px 16px;min-height:44px;cursor:pointer;font-weight:700}
+.btn:hover{filter:brightness(1.15)}.btn:active{transform:translateY(1px)}
+.btn:disabled{filter:grayscale(1) brightness(.7);cursor:default}
+.btn.ghost{background:transparent;color:var(--gold);box-shadow:0 0 0 1px var(--edge)}
+.btn.small{min-height:36px;padding:6px 12px;font-size:15px}
+.frame{background:var(--stone);border:2px solid var(--edge);border-radius:8px;box-shadow:inset 0 0 0 2px #120e0a,inset 0 0 0 3px #5b482f}
+.hero{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:20px;align-items:center;padding:18px 22px}
+.portrait{width:132px;height:132px;position:relative}
+.portrait svg,.portrait img{width:100%;height:100%;display:block}
+.portrait img{border-radius:50%;object-fit:cover;border:3px solid var(--gold);background:#1b130a}
+.lvl{position:absolute;right:-4px;bottom:-4px;width:46px;height:46px;border-radius:50%;background:radial-gradient(#3b2a14,#1b130a);border:2px solid var(--gold);display:grid;place-items:center;font:700 20px "Cormorant SC",serif;color:var(--gold)}
+.who h1{font-size:clamp(32px,4.4vw,48px);color:var(--gold);text-shadow:0 2px 0 #000}
+.who .rc{color:var(--txt);font-size:18px;margin-top:4px}
+.who .motto{color:var(--mute);font-style:italic;margin-top:2px}
+.xp{margin-top:12px;max-width:560px}
+.xpbar{height:16px;border-radius:8px;background:#0d0a07;border:1px solid var(--edge);overflow:hidden}
+.xpbar i{display:block;height:100%;background:linear-gradient(#b878ff,#6a2fb0);box-shadow:inset 0 1px 0 #e3c4ff;transition:width .6s}
+.xp small{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;color:var(--mute);font-size:14px;margin-top:3px}
+.stats{display:grid;gap:10px;text-align:right}
+.stat b{display:block;font:700 30px "Cormorant SC",serif;color:var(--gold);line-height:1}
+.stat span{color:var(--mute);font-size:14px}
+.note{color:var(--mute);font-size:14px;margin:10px 2px 0}
+.log{display:grid;grid-template-columns:300px minmax(0,1fr);gap:14px;margin-top:16px}
+.side{padding:14px;display:flex;flex-direction:column;gap:10px}
+.side h2{font-size:28px;color:var(--gold)}
+.tabs{display:flex;gap:6px}
+.tabs button{flex:1;background:var(--stone2);color:var(--mute);border:1px solid var(--edge);border-radius:4px;min-height:40px;cursor:pointer}
+.tabs button[aria-pressed=true]{color:var(--gold);border-color:var(--gold2);background:#3a2c1c}
+.qlist{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.qlist button{width:100%;text-align:left;display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:8px;align-items:center;background:transparent;border:1px solid transparent;color:var(--txt);padding:8px;border-radius:4px;cursor:pointer;font-size:16px}
+.qlist button:hover{background:var(--stone2)}
+.qlist button[aria-current=true]{background:#3a2c1c;border-color:var(--gold2)}
+.qlist small{display:block;color:var(--blue);font-size:13px}
+.mark{font:700 22px "Cormorant SC",serif;color:var(--gold);text-shadow:0 0 6px #000,0 0 1px #000;text-align:center}
+.mark.ok{color:var(--green)}.mark.new{color:var(--blue)}
+.qlist .cnt{color:var(--mute);font-size:14px;white-space:nowrap}
+.empty{color:var(--mute);font-style:italic;padding:8px}
+.page{background:var(--parch) linear-gradient(180deg,var(--parch),var(--parch2));color:var(--ink);border-radius:6px;padding:clamp(18px,3vw,32px);box-shadow:inset 0 0 40px #b8995c,0 0 0 2px var(--edge),0 0 0 4px #120e0a;min-height:420px}
+.page h2{font-size:clamp(30px,3.6vw,42px);color:#5a1a0c}
+.zone{color:var(--ink2);margin-top:6px}
+.page h3{font-size:22px;color:#5a1a0c;margin:20px 0 8px;border-bottom:1px solid #b89c62;padding-bottom:4px}
+.desc{white-space:pre-wrap;font-size:17px;max-width:68ch}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.steps label{display:flex;gap:12px;align-items:flex-start;cursor:pointer;font-size:17px;padding:6px 4px;border-radius:4px}
+.steps label:hover{background:#0000000d}
+.steps input{width:22px;height:22px;accent-color:#7a3a10;margin-top:2px;flex:none}
+.steps .done span{text-decoration:line-through;color:var(--ink2)}
+.reward{display:flex;align-items:center;gap:10px;font-size:17px}
+.coin{width:28px;height:28px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe9a0,#d39b22 60%,#8a5a0c);box-shadow:0 1px 2px #0006}
+.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px;align-items:center}
+.acts .btn.ghost{color:#5a1a0c;box-shadow:0 0 0 1px #9c7d45}
+.acts .warn{color:var(--red);font-weight:700}
+.status{display:inline-block;margin:10px 8px 0 0;padding:2px 10px;border-radius:12px;font-size:14px;font-weight:700;background:#3b261320}
+.status.ok{background:#2f7a2230;color:#245b18}
+.status.guest{background:#1f5aa025;color:#1d4a80}
+form.page{display:grid;gap:14px;align-content:start}
+.f label{display:block;font-weight:700;color:#5a1a0c;margin-bottom:4px}
+.f input,.f textarea{width:100%;font-size:16px;padding:10px 12px;border:1px solid #9c7d45;border-radius:4px;background:#fff8e6;color:var(--ink)}
+.f textarea{min-height:96px;resize:vertical}
+.f small{color:var(--ink2)}
+.av{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.av .pv{width:84px;height:84px;border-radius:50%;overflow:hidden;border:2px solid #9c7d45;background:#1b130a;flex:none}
+.av .pv img,.av .pv svg{width:100%;height:100%;object-fit:cover;display:block}
+.av input[type=file]{border:none;background:none;padding:0}
+.own{display:flex;gap:8px;flex-wrap:wrap}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#1b130a;border:1px solid var(--gold2);color:var(--txt);padding:10px 16px;border-radius:6px;max-width:90vw}
+@keyframes pop{0%{transform:scale(.6);opacity:0}60%{transform:scale(1.15)}100%{transform:scale(1);opacity:1}}
+.pop{animation:pop .5s ease-out}
+@media(prefers-reduced-motion:reduce){.pop{animation:none}.xpbar i{transition:none}}
+@media(max-width:820px){.log{grid-template-columns:minmax(0,1fr)}.hero{grid-template-columns:auto minmax(0,1fr)}.stats{grid-column:1/-1;grid-template-columns:repeat(3,minmax(0,1fr));text-align:left}}
+@media(max-width:480px){.portrait{width:96px;height:96px}.hero{gap:14px;padding:14px}.own{display:flex;gap:8px;flex-wrap:wrap}
+.row2{grid-template-columns:minmax(0,1fr)}.lvl{width:38px;height:38px;font-size:17px}}
+</style>
+</head>
+<body>
+
+<template id="emblem">
+  <svg viewBox="0 0 120 120" aria-hidden="true">
+    <defs>
+      <radialGradient id="sky" cx="50%" cy="35%" r="70%"><stop offset="0" stop-color="#4b3a6e"/><stop offset="1" stop-color="#140e1e"/></radialGradient>
+      <linearGradient id="cloak" x1="0" x2="1"><stop offset="0" stop-color="#5a1a12"/><stop offset="1" stop-color="#2a0c08"/></linearGradient>
+      <clipPath id="c"><circle cx="60" cy="60" r="54"/></clipPath>
+    </defs>
+    <circle cx="60" cy="60" r="58" fill="#1b130a" stroke="#f0b93a" stroke-width="3"/>
+    <g clip-path="url(#c)">
+      <rect width="120" height="120" fill="url(#sky)"/>
+      <g fill="#fff" opacity=".7"><circle cx="22" cy="28" r="1"/><circle cx="92" cy="20" r="1.3"/><circle cx="100" cy="44" r=".8"/><circle cx="30" cy="50" r=".8"/></g>
+      <path d="M0 92 L26 66 L44 80 L64 58 L88 82 L120 64 V120 H0Z" fill="#241a30"/>
+      <path d="M18 120 C20 92 34 80 60 78 C86 80 100 92 102 120Z" fill="url(#cloak)"/>
+      <path d="M60 22 C40 24 34 44 36 62 C38 76 46 84 60 86 C74 84 82 76 84 62 C86 44 80 24 60 22Z" fill="url(#cloak)"/>
+      <path d="M60 22 C66 30 72 36 76 46 C70 40 64 38 60 38Z" fill="#7a2a1c" opacity=".7"/>
+      <path d="M60 40 C48 40 44 52 45 62 C46 72 52 78 60 78 C68 78 74 72 75 62 C76 52 72 40 60 40Z" fill="#0d0805"/>
+      <ellipse cx="53" cy="60" rx="3.2" ry="1.8" fill="#f0b93a"/><ellipse cx="67" cy="60" rx="3.2" ry="1.8" fill="#f0b93a"/>
+      <path d="M52 92 L60 104 L68 92Z" fill="#f0b93a"/>
+    </g>
+  </svg>
+</template>
+
+<div class="wrap">
+  <section class="frame hero" aria-label="Профіль героя">
+    <div class="portrait"><div id="pic"></div><div class="lvl" id="lvl">1</div></div>
+    <div class="who">
+      <h1 id="hname">Безіменний герой</h1>
+      <div class="rc" id="hrc">Раса й клас ще не обрано</div>
+      <div class="motto" id="hmotto"></div>
+      <div class="xp">
+        <div class="xpbar" role="progressbar" aria-label="Досвід до наступного рівня"><i id="xpfill" style="width:0"></i></div>
+        <small><span id="xptxt">0 / 300 досвіду</span><span class="own"><button class="btn ghost small" id="editHero" type="button" hidden>Змінити профіль</button><button class="btn ghost small" id="logoutBtn" type="button" hidden>Вийти</button><button class="btn ghost small" id="loginBtn" type="button" hidden>Увійти як власник</button></span></small>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="stat"><b id="sActive">0</b><span>активних квестів</span></div>
+      <div class="stat"><b id="sDone">0</b><span>виконано</span></div>
+      <div class="stat"><b id="sXp">0</b><span>досвіду всього</span></div>
+    </div>
+  </section>
+  <p class="note" id="note" hidden></p>
+
+  <div class="log">
+    <aside class="frame side" aria-label="Список квестів">
+      <h2>Журнал квестів</h2>
+      <div class="tabs" role="group" aria-label="Фільтр">
+        <button type="button" data-tab="active" aria-pressed="true">Активні</button>
+        <button type="button" data-tab="done" aria-pressed="false">Виконані</button>
+      </div>
+      <ul class="qlist" id="qlist"></ul>
+      <button class="btn" id="newQ" type="button">+ Запропонувати квест</button>
+    </aside>
+    <main id="main"></main>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const PER=300;
+const S={profile:{},quests:[],sel:null,tab:'active',mode:null,confirmDel:false,loaded:false,owner:false,avFile:null,avUrl:null,busy:false};
+const toast=t=>{const el=$('#toast');el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,3800)};
+const emblem=()=>$('#emblem').innerHTML;
+const note=t=>{const n=$('#note');n.textContent=t||'';n.hidden=!t};
+const C=window.HERO_CONFIG||{};
+let sb=null;
+try{if(C.url&&C.key&&window.supabase)sb=window.supabase.createClient(C.url,C.key)}catch(e){}
+const avatarSrc=p=>p&&typeof p.avatar==='string'&&/^https:\/\//.test(p.avatar)?p.avatar:null;
+const fromRow=r=>({id:r.id,title:r.title,zone:r.zone,desc:r.descr,xp:r.xp,steps:Array.isArray(r.steps)?r.steps:[],status:r.status,guest:r.guest,by:r.by_name,created:Date.parse(r.created_at)||0,doneAt:r.done_at});
+const toRow=q=>({title:q.title,zone:q.zone||'',descr:q.desc||'',xp:q.xp|0,steps:q.steps||[],status:q.status||'active'});
+const msg=e=>{const m=String(e&&e.message||e||'');
+  if(/row-level security|permission/i.test(m))return 'Немає прав на цю зміну.';
+  if(/переповнений/.test(m))return 'Журнал переповнений новими квестами.';
+  if(/Invalid login/i.test(m))return 'Невірна пошта або пароль.';
+  if(/fetch|network/i.test(m))return 'Немає зв\'язку з базою.';
+  return 'Не вдалося: '+m.slice(0,120)};
+async function q(p){const r=await p;if(r.error)throw r.error;return r.data}
+
+async function load(){
+  if(!sb){note('Журнал ще не підключено до бази. Заповни config.js.');S.loaded=true;render();return}
+  try{
+    const [qs,pr,ses]=await Promise.all([q(sb.from('quests').select('*').order('created_at')),q(sb.from('profile').select('*').eq('id',1).maybeSingle()),sb.auth.getSession()]);
+    S.quests=qs.map(fromRow);S.profile=pr||{};
+    const uid=ses.data?.session?.user?.id;
+    S.owner=false;if(uid){try{S.owner=!!(await q(sb.rpc('is_owner')))}catch(e){}}
+    S.loaded=true;note('');
+    if(!S.sel||!S.quests.find(x=>x.id===S.sel)){const L=list();S.sel=L[0]?.id||null}
+  }catch(e){S.loaded=true;note('Журнал зараз недоступний. Спробуй оновити сторінку пізніше.')}
+  if(!S.mode)render();else{renderHero();renderList()}
+}
+async function run(fn,ok){try{await fn();if(ok)toast(ok);await load();return true}catch(e){toast(msg(e));return false}}
+
+const totalXp=()=>S.quests.filter(q=>q.status==='done').reduce((a,q)=>a+(+q.xp||0),0);
+const stepsOf=q=>Array.isArray(q.steps)?q.steps:[];
+const ready=q=>{const s=stepsOf(q);return q.status!=='done'&&s.length>0&&s.every(x=>x.d)};
+
+function renderHero(){
+  const p=S.profile||{},xp=totalXp(),lvl=Math.floor(xp/PER)+1,into=xp%PER;
+  const src=avatarSrc(p),pic=$('#pic');
+  if(src){if(pic.dataset.src!==src){pic.dataset.src=src;pic.innerHTML='';const im=new Image();im.alt='Аватар героя';im.src=src;im.onerror=()=>{pic.dataset.src='';pic.innerHTML=emblem()};pic.append(im)}}
+  else if(pic.dataset.src!=='none'){pic.dataset.src='none';pic.innerHTML=emblem()}
+  $('#hname').textContent=p.name||'Безіменний герой';
+  $('#hrc').textContent=[p.race,p.cls].filter(Boolean).join(', ')||'Раса й клас ще не обрано';
+  $('#hmotto').textContent=p.motto?'«'+p.motto+'»':'';
+  $('#lvl').textContent=lvl;
+  $('#xpfill').style.width=(into/PER*100)+'%';
+  $('#xptxt').textContent=into+' / '+PER+' досвіду до '+(lvl+1)+' рівня';
+  $('#sActive').textContent=S.quests.filter(q=>q.status!=='done').length;
+  $('#sDone').textContent=S.quests.filter(q=>q.status==='done').length;
+  $('#sXp').textContent=xp;
+  $('#editHero').hidden=!S.owner;$('#logoutBtn').hidden=!S.owner;$('#loginBtn').hidden=S.owner||!sb;
+  $('#newQ').hidden=!sb;$('#newQ').textContent=S.owner?'+ Новий квест':'+ Запропонувати квест';
+}
+function list(){return S.quests.filter(q=>S.tab==='done'?q.status==='done':q.status!=='done').sort((a,b)=>(a.created||0)-(b.created||0))}
+function renderList(){
+  document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===S.tab));
+  if(!S.loaded){$('#qlist').innerHTML='<li class="empty">Відкриваю журнал…</li>';return}
+  const L=list();
+  $('#qlist').innerHTML=L.length?L.map(q=>{
+    const s=stepsOf(q),n=s.filter(x=>x.d).length;
+    const m=q.status==='done'?'<span class="mark ok">✓</span>':q.guest?'<span class="mark new">!</span>':ready(q)?'<span class="mark">?</span>':'<span class="mark">!</span>';
+    return `<li><button type="button" data-q="${esc(q.id)}" aria-current="${q.id===S.sel}">${m}<span>${esc(q.title)}${q.guest?`<small>Новий${q.by?', від '+esc(q.by):''}</small>`:''}</span><span class="cnt">${s.length?n+'/'+s.length:''}</span></button></li>`}).join('')
+    :`<li class="empty">${S.tab==='done'?'Ще жодного зданого квесту.':'Активних квестів немає. Час шукати пригоди.'}</li>`;
+}
+const DL=`<datalist id="races"><option>Людина<option>Ельф<option>Нічний ельф<option>Дворф<option>Гном<option>Орк<option>Троль<option>Нежить<option>Таурен<option>Дренай</datalist>
+<datalist id="classes"><option>Воїн<option>Маг<option>Паладин<option>Жрець<option>Мисливець<option>Розбійник<option>Чорнокнижник<option>Друїд<option>Шаман<option>Лицар смерті</datalist>`;
+function renderMain(){
+  const m=$('#main');
+  if(S.mode==='login'){m.innerHTML=`<form class="page" id="lform"><h2>Вхід власника</h2>
+    <div class="f"><label for="l_mail">Пошта</label><input id="l_mail" type="email" autocomplete="username" required></div>
+    <div class="f"><label for="l_pass">Пароль</label><input id="l_pass" type="password" autocomplete="current-password" required></div>
+    <div class="acts"><button class="btn" ${S.busy?'disabled':''}>Увійти</button><button class="btn ghost" type="button" data-act="cancel">Скасувати</button></div></form>`;$('#l_mail').focus();return}
+  if(S.mode==='profile'&&S.owner){const p=S.profile||{};const cur=S.avUrl||(S.avFile==='remove'?null:avatarSrc(p));
+    m.innerHTML=`<form class="page" id="pform"><h2>Профіль героя</h2>
+    <div class="f"><label for="p_av">Аватарка</label><div class="av"><div class="pv">${cur?`<img alt="" src="${esc(cur)}">`:emblem()}</div>
+      <div><input id="p_av" type="file" accept="image/*"><br>${cur?'<button class="btn ghost small" type="button" data-act="avrm">Прибрати аватарку</button>':''}</div></div></div>
+    <div class="f"><label for="p_name">Ім'я</label><input id="p_name" maxlength="60" value="${esc(p.name)}"></div>
+    <div class="row2"><div class="f"><label for="p_race">Раса</label><input id="p_race" list="races" maxlength="40" value="${esc(p.race)}"></div>
+    <div class="f"><label for="p_cls">Клас</label><input id="p_cls" list="classes" maxlength="40" value="${esc(p.cls)}"></div></div>
+    <div class="f"><label for="p_motto">Девіз</label><input id="p_motto" maxlength="120" value="${esc(p.motto)}"></div>${DL}
+    <div class="acts"><button class="btn" ${S.busy?'disabled':''}>${S.busy?'Зберігаю…':'Зберегти'}</button><button class="btn ghost" type="button" data-act="cancel">Скасувати</button></div></form>`;return}
+  if(S.mode==='new'||(S.mode==='edit'&&S.owner)){
+    const q=S.mode==='edit'?S.quests.find(x=>x.id===S.sel)||{}:{xp:100};
+    m.innerHTML=`<form class="page" id="qform">
+    <h2>${S.mode==='new'?(S.owner?'Новий квест':'Запропонувати квест'):'Редагувати квест'}</h2>
+    ${S.owner?'':'<div class="f"><label for="q_by">Твоє ім\'я</label><input id="q_by" maxlength="40" autocomplete="nickname"><small>Необов\'язково. Буде видно поруч із квестом.</small></div>'}
+    <div class="f"><label for="q_title">Назва квесту</label><input id="q_title" required maxlength="120" value="${esc(q.title)}"></div>
+    <div class="row2"><div class="f"><label for="q_zone">Локація</label><input id="q_zone" maxlength="80" value="${esc(q.zone)}"></div>
+    <div class="f"><label for="q_xp">Нагорода, досвіду</label><input id="q_xp" type="number" min="0" max="${S.owner?10000:500}" step="10" value="${esc(q.xp??100)}"></div></div>
+    <div class="f"><label for="q_desc">Опис</label><textarea id="q_desc" maxlength="2000">${esc(q.desc)}</textarea></div>
+    <div class="f"><label for="q_steps">Завдання</label><textarea id="q_steps" maxlength="3000">${esc(stepsOf(q).map(s=>s.t).join('\n'))}</textarea><small>Кожне завдання з нового рядка.</small></div>
+    <div class="acts"><button class="btn" ${S.busy?'disabled':''}>${S.mode==='new'?'Додати квест':'Зберегти'}</button><button class="btn ghost" type="button" data-act="cancel">Скасувати</button></div></form>`;
+    $('#q_title').focus();return}
+  const q=S.quests.find(x=>x.id===S.sel);
+  if(!q){m.innerHTML=`<div class="page"><h2>Журнал відкрито</h2><p class="desc">${S.loaded?'Обери квест зліва або додай новий.':'Завантаження…'}</p></div>`;return}
+  const s=stepsOf(q),n=s.filter(x=>x.d).length,done=q.status==='done',own=S.owner;
+  m.innerHTML=`<article class="page">
+    <h2>${esc(q.title)}</h2>
+    ${q.zone?`<div class="zone">Локація: ${esc(q.zone)}</div>`:''}
+    ${q.by?`<span class="status guest">Квест додав(ла) ${esc(q.by)}</span>`:q.guest?'<span class="status guest">Квест від гостя</span>':''}
+    ${done?'<span class="status ok">Квест виконано</span>':ready(q)?'<span class="status">Усе готово, можна здавати</span>':''}
+    ${q.desc?`<h3>Опис</h3><p class="desc">${esc(q.desc)}</p>`:''}
+    ${s.length?`<h3>Завдання ${n}/${s.length}</h3><ul class="steps">${s.map((x,i)=>`<li><label class="${x.d?'done':''}"><input type="checkbox" data-step="${i}" ${x.d?'checked':''} ${done||!own?'disabled':''}><span>${esc(x.t)}</span></label></li>`).join('')}</ul>`:''}
+    <h3>Нагорода</h3><div class="reward"><span class="coin"></span>${esc(+q.xp||0)} досвіду</div>
+    ${own?`<div class="acts">
+      ${done?'<button class="btn ghost" type="button" data-act="reopen">Повернути в активні</button>':`<button class="btn" type="button" data-act="turnin" ${s.length&&!ready(q)?'disabled':''}>Здати квест</button>`}
+      <button class="btn ghost" type="button" data-act="edit">Редагувати</button>
+      ${S.confirmDel?'<span class="warn">Видалити назавжди?</span><button class="btn small" type="button" data-act="delyes">Так</button><button class="btn ghost small" type="button" data-act="delno">Ні</button>':'<button class="btn ghost" type="button" data-act="del">Видалити</button>'}
+    </div>`:''}
+  </article>`;
+}
+function render(){renderHero();renderList();renderMain()}
+const upd=(id,patch)=>q(sb.from('quests').update(patch).eq('id',id));
+
+async function shrink(file){
+  try{const bm=await createImageBitmap(file);const k=Math.min(1,512/Math.max(bm.width,bm.height));
+    const c=document.createElement('canvas');c.width=Math.round(bm.width*k);c.height=Math.round(bm.height*k);
+    c.getContext('2d').drawImage(bm,0,0,c.width,c.height);
+    return await new Promise(r=>c.toBlob(b=>r(b||file),'image/jpeg',.9));}catch(e){return file}
+}
+const avPath=u=>{const m=/\/avatars\/([^?#]+)$/.exec(u||'');return m?decodeURIComponent(m[1]):null};
+
+document.addEventListener('click',async e=>{
+  const t=e.target.closest('button');if(!t)return;
+  if(t.dataset.tab){S.tab=t.dataset.tab;S.mode=null;const L=list();if(!L.find(q=>q.id===S.sel))S.sel=L[0]?.id||null;render();return}
+  if(t.dataset.q){S.sel=t.dataset.q;S.mode=null;S.confirmDel=false;render();if(innerWidth<820)$('#main').scrollIntoView({behavior:'smooth'});return}
+  if(t.id==='newQ'){S.mode='new';render();return}
+  if(t.id==='loginBtn'){S.mode='login';render();return}
+  if(t.id==='logoutBtn'){await sb.auth.signOut();S.mode=null;toast('Ти вийшов.');load();return}
+  if(t.id==='editHero'){S.mode='profile';S.avFile=null;S.avUrl=null;render();return}
+  const a=t.dataset.act,q0=S.quests.find(x=>x.id===S.sel);
+  if(a==='cancel'){S.mode=null;S.avFile=null;S.avUrl=null;render()}
+  else if(a==='avrm'){S.avFile='remove';S.avUrl=null;renderMain()}
+  else if(!S.owner)return;
+  else if(a==='edit'){S.mode='edit';render()}
+  else if(a==='del'){S.confirmDel=true;render()}
+  else if(a==='delno'){S.confirmDel=false;render()}
+  else if(a==='delyes'&&q0){S.confirmDel=false;S.sel=null;run(()=>q(sb.from('quests').delete().eq('id',q0.id)),'Квест видалено з журналу.')}
+  else if(a==='turnin'&&q0){const before=Math.floor(totalXp()/PER);S.tab='done';
+    if(await run(()=>upd(q0.id,{status:'done',done_at:new Date().toISOString(),guest:false}))){const after=Math.floor(totalXp()/PER);toast(after>before?'Новий рівень! '+(after+1)+'-й рівень.':'Квест здано: +'+(+q0.xp||0)+' досвіду.');const l=$('#lvl');l.classList.remove('pop');void l.offsetWidth;l.classList.add('pop')}}
+  else if(a==='reopen'&&q0){S.tab='active';run(()=>upd(q0.id,{status:'active',done_at:null}))}
+});
+document.addEventListener('change',e=>{
+  if(e.target.id==='p_av'){const f=e.target.files?.[0];if(!f)return;if(!/^image\//.test(f.type)){toast('Обери файл зображення.');return}
+    S.avFile=f;try{S.avUrl=URL.createObjectURL(f)}catch(x){S.avUrl=null}renderMain();return}
+  const i=e.target.dataset?.step;if(i==null||!S.owner)return;
+  const q0=S.quests.find(x=>x.id===S.sel);if(!q0)return;
+  const steps=stepsOf(q0).map((s,k)=>k==i?{t:s.t,d:e.target.checked}:{t:s.t,d:!!s.d});
+  q0.steps=steps;renderList();
+  run(()=>upd(q0.id,{steps,guest:false}));
+});
+document.addEventListener('submit',async e=>{
+  e.preventDefault();if(S.busy||!sb)return;
+  const id=e.target.id;
+  if(id==='lform'){S.busy=true;renderMain();
+    try{const r=await sb.auth.signInWithPassword({email:$('#l_mail').value.trim(),password:$('#l_pass').value});if(r.error)throw r.error;
+      const own=await q(sb.rpc('is_owner'));if(!own){await sb.auth.signOut();throw new Error('Цей обліковий запис не є власником журналу.')}
+      S.mode=null;toast('Вітаю, герою!');}catch(err){toast(err.message&&/власником/.test(err.message)?err.message:msg(err))}
+    S.busy=false;await load();if(S.mode)renderMain();return}
+  if(id==='pform'){
+    S.busy=true;renderMain();
+    const prof={name:$('#p_name').value.trim(),race:$('#p_race').value.trim(),cls:$('#p_cls').value.trim(),motto:$('#p_motto').value.trim()};
+    const old=S.profile.avatar||null;
+    const ok=await run(async()=>{
+      if(S.avFile==='remove')prof.avatar=null;
+      else if(S.avFile){const b=await shrink(S.avFile);const path='avatar-'+Date.now()+'.jpg';
+        await q(sb.storage.from('avatars').upload(path,b,{contentType:b.type||'image/jpeg',upsert:false}));
+        prof.avatar=sb.storage.from('avatars').getPublicUrl(path).data.publicUrl}
+      await q(sb.from('profile').update(prof).eq('id',1));
+      if(old&&prof.avatar!==undefined&&prof.avatar!==old){const p=avPath(old);if(p)sb.storage.from('avatars').remove([p]).catch(()=>{})}
+    },'Профіль збережено.');
+    S.busy=false;if(ok){S.mode=null;S.avFile=null;S.avUrl=null}render();return}
+  if(id==='qform'){
+    const title=$('#q_title').value.trim();if(!title)return;
+    const old=S.mode==='edit'?S.quests.find(x=>x.id===S.sel):null;
+    const prev=old?stepsOf(old):[];
+    const steps=$('#q_steps').value.split('\n').map(x=>x.trim()).filter(Boolean).slice(0,30).map(t=>({t:t.slice(0,200),d:S.owner&&!!prev.find(p=>p.t===t&&p.d)}));
+    const body={title,zone:$('#q_zone').value.trim(),desc:$('#q_desc').value.trim(),xp:Math.max(0,Math.min(S.owner?10000:500,+$('#q_xp').value||0)),steps,status:old?.status||'active'};
+    S.busy=true;renderMain();
+    let ok;
+    if(old)ok=await run(()=>upd(old.id,{...toRow(body),guest:false}),'Збережено.');
+    else{const row={...toRow(body),guest:!S.owner,by_name:S.owner?'':($('#q_by')?.value.trim()||'').slice(0,40),status:'active'};
+      const nid=crypto.randomUUID?crypto.randomUUID():null;if(nid)row.id=nid;
+      ok=await run(()=>q(sb.from('quests').insert(row)),S.owner?'Квест додано.':'Дякую! Квест додано до журналу героя.');if(ok&&nid)S.sel=nid}
+    S.busy=false;
+    if(ok){S.mode=null;S.tab=body.status==='done'?'done':'active';if(old)S.sel=old.id;render()}else renderMain();
+  }
+});
+
+render();load();
+setInterval(()=>{if(!document.hidden&&!S.busy&&!S.mode)load()},20000);
+}
+</script>
+</body>
+</html>
